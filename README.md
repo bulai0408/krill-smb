@@ -76,6 +76,11 @@ compiled out and only the built-in NTLMSSP is used. To move to another release, 
 ## Licence
 
 libsmb2 is under the GNU Lesser General Public License, version 2.1 or later; so is the wrapper.
-See `LICENSE` and `NOTICE.md`. An application may link the framework dynamically under its own
-terms; it must tell its users that it uses libsmb2, give them the licence text and point them to
-this source.
+See `LICENSE` and `NOTICE.md`.
+
+An application that links the framework may ship under its own terms if it follows section 6 of the
+licence: allow modification for the customer's own use and reverse engineering to debug it, say
+prominently that it uses libsmb2, supply the licence text, and do one of the things section 6 lists
+(a to e). This repository covers the source half of that: the exact source and build scripts for
+every released framework. Which of a to e an application relies on is for its publisher to decide;
+a framework inside a signed application bundle is not plainly the shared library of 6(b).
