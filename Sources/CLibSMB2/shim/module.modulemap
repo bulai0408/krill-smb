@@ -1,0 +1,4 @@
+module CLibSMB2 {
+    header "CLibSMB2.h"
+    export *
+}

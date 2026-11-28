@@ -1,0 +1,12 @@
+# The test server. Scripts/samba.sh starts it; the account below exists only in this container.
+name: krillsmb-test
+services:
+  samba:
+    build: .
+    environment:
+      SMB_USER: krill
+      SMB_PASSWORD: krill-fixture
+    ports:
+      - "127.0.0.1:${KRILL_SMB_PORT:-14451}:445"
+    volumes:
+      - ../../build/media:/media:ro

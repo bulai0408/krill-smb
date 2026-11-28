@@ -1,0 +1,6 @@
+# The libsmb2 release vendored under Sources/CLibSMB2/libsmb2.
+# Scripts/vendor-libsmb2.sh copies it from upstream; Scripts/check-vendor.py compares the tree with this file.
+repository = https://github.com/sahlberg/libsmb2.git
+tag = libsmb2-7.0.0
+commit = 62a861a043fadb69ee375464efb17e94099f8f76
+sha256 = 82a4561ea3001f98bccbf586f002e63bc709b68505e13cea33c3b73c31791636
