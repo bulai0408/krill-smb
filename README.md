@@ -56,7 +56,9 @@ Minimum systems: iOS 18, tvOS 18, macOS 15.
 | Command | What it does |
 |---|---|
 | `Scripts/test.sh` | Checks the vendored tree, starts Samba in a container, runs the tests against it, stops it |
-| `Scripts/build-xcframework.sh <version>` | Builds the five slices and zips the XCFramework; prints its SHA-256 |
+| `Scripts/build-xcframework.sh <version>` | Builds the five slices from HEAD at a fixed path outside any home directory, with code coverage off; checks and zips the XCFramework; prints its SHA-256 |
+| `Scripts/test.sh --artifact` | Runs the same tests linked against `build/KrillSMB.xcframework` |
+| `Scripts/check-artifact.py <xcframework>` | Fails if a slice is missing, carries coverage instrumentation, or contains a home directory path |
 | `Scripts/vendor-libsmb2.sh` | Copies libsmb2 at the commit in `libsmb2.lock` into `Sources/CLibSMB2/libsmb2` |
 | `Scripts/check-vendor.py` | Compares that tree with the digest in `libsmb2.lock` |
 

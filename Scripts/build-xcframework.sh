@@ -1,17 +1,34 @@
 #!/bin/bash
 # Build KrillSMB.xcframework: libsmb2 and the Swift wrapper as one dynamic framework, with slices for
 # iOS, the iOS simulator, tvOS, the tvOS simulator and macOS. Usage: Scripts/build-xcframework.sh <version>
-# Output: build/KrillSMB-<version>.xcframework.zip and the SHA-256 an app pins it by.
-# With kr installed every xcodebuild call queues through it (`kr lock build`).
+# Output: build/KrillSMB.xcframework, build/KrillSMB-<version>.xcframework.zip and the SHA-256 an app pins it by.
+#
+# The build runs on a copy of the committed tree (HEAD) at a fixed path outside any home directory,
+# so nothing it embeds (debug info, .abi.json, the package name) depends on where the checkout is or
+# who built it. Code coverage is off: the scheme Xcode makes for a package turns it on for `build`,
+# and an instrumented library writes default.profraw from every process that loads it.
+# Scripts/check-artifact.py refuses the result if either slipped through.
+# With kr installed every xcodebuild call queues through it (`kr lock build`). One build at a time per machine.
 set -euo pipefail
 version="${1:?usage: $0 <version>}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
-derived="$root/build/derived"
-stage="$root/build/stage"
-output="$root/build/KrillSMB.xcframework"
-archive="$root/build/KrillSMB-$version.xcframework.zip"
+work="/private/tmp/krillplayer-smb-build"
+source="$work/krillplayer-smb"
+derived="$work/derived"
+stage="$work/stage"
+output="$work/KrillSMB.xcframework"
+archive="$work/KrillSMB-$version.xcframework.zip"
 
-python3 "$root/Scripts/check-vendor.py"
+if [ -n "$(git -C "$root" status --porcelain)" ]; then
+    echo "the working tree has changes; commit them first: the build is made from HEAD" >&2
+    exit 1
+fi
+
+rm -rf "$work"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$source" "$stage"
+git -C "$root" archive HEAD | tar -x -C "$source"
+python3 "$source/Scripts/check-vendor.py"
 
 xcb() {
     if command -v kr > /dev/null; then
@@ -30,15 +47,14 @@ slices=(
     "generic/platform=macOS|Release"
 )
 
-rm -rf "$derived" "$stage" "$output" "$archive"
-mkdir -p "$stage"
 arguments=()
-cd "$root"
+cd "$source"
 for slice in "${slices[@]}"; do
     destination="${slice%%|*}"
     products="$derived/Build/Products/${slice##*|}"
     xcb build -scheme KrillSMB -destination "$destination" -derivedDataPath "$derived" \
         -configuration Release -quiet \
+        CLANG_ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO \
         BUILD_LIBRARY_FOR_DISTRIBUTION=YES DEBUG_INFORMATION_FORMAT=dwarf-with-dsym SKIP_INSTALL=NO
 
     # xcodebuild leaves the Swift module beside the framework; a framework others link carries it inside.
@@ -68,9 +84,15 @@ for slice in "${slices[@]}"; do
 done
 
 xcb -create-xcframework "${arguments[@]}" -output "$output"
-# The licence travels with the binary (LGPL 2.1, section 6).
-cp "$root/Sources/CLibSMB2/libsmb2/LICENCE-LGPL-2.1.txt" "$root/NOTICE.md" "$output/"
-(cd "$root/build" && ditto -c -k --keepParent KrillSMB.xcframework "$archive")
-rm -rf "$stage" "$derived"
-echo "$archive"
+# The licence and the notice travel with the binary. They sit at the XCFramework's root, which is not
+# copied into an application: the application shows them itself.
+cp "$source/Sources/CLibSMB2/libsmb2/LICENCE-LGPL-2.1.txt" "$source/NOTICE.md" "$output/"
+python3 "$source/Scripts/check-artifact.py" "$output"
+(cd "$work" && ditto -c -k --keepParent KrillSMB.xcframework "$archive")
+
+mkdir -p "$root/build"
+rm -rf "$root/build/KrillSMB.xcframework" "$root/build/$(basename "$archive")"
+cp -R "$output" "$root/build/"
+cp "$archive" "$root/build/"
+echo "$root/build/$(basename "$archive")"
 echo "sha256 $(shasum -a 256 "$archive" | cut -d' ' -f1)"

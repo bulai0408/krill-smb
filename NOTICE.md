@@ -10,8 +10,13 @@ KrillSMB.framework contains:
 
 The complete source of the framework, with the scripts that build it, is at
 <https://github.com/bulai0408/krillplayer-smb>, tagged with the version in the framework's
-`Info.plist`. The framework is a dynamic library: to use a modified libsmb2, change the sources,
-run `Scripts/build-xcframework.sh <version>` and replace `KrillSMB.framework` in the application
-with your build.
+`Info.plist`. The framework is built from that source alone. To build it with a modified libsmb2,
+change the sources and run `Scripts/build-xcframework.sh <version>`.
+
+Whether a user can put such a build into an application depends on how the application is
+distributed. An application signed for iOS or tvOS does not let its users replace a framework
+inside it, so linking this framework dynamically does not by itself meet section 6 of the licence
+there: the application's publisher provides what that section asks for by other means, and says how
+in the application.
 
 The text of the licence is in `LICENCE-LGPL-2.1.txt` next to this file.
