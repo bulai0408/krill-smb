@@ -1,12 +1,31 @@
 #!/bin/bash
 # Check the vendored tree, start Samba, run the tests against it, stop it.
+#   Scripts/test.sh              tests the sources
+#   Scripts/test.sh --artifact   tests build/KrillSMB.xcframework, what Scripts/build-xcframework.sh made:
+#                                the same tests, linked against the built framework instead of the sources
 # With kr installed the tests queue through it (`kr lock light`); without it they run directly.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 python3 "$root/Scripts/check-vendor.py"
+run=(swift test --package-path "$root")
+case "${1:-}" in
+"") ;;
+--artifact)
+    python3 "$root/Scripts/check-artifact.py" "$root/build/KrillSMB.xcframework"
+    consumer="$root/build/artifact-test"
+    rm -rf "$consumer"
+    mkdir -p "$consumer/Tests"
+    cp "$root/Tests/artifact/Package.swift" "$consumer/"
+    ln -s "$root/Tests/KrillSMBTests" "$consumer/Tests/KrillSMBTests"
+    run=(swift test --package-path "$consumer")
+    ;;
+*)
+    echo "usage: $0 [--artifact]" >&2
+    exit 2
+    ;;
+esac
 "$root/Scripts/samba.sh" up
 trap '"$root/Scripts/samba.sh" down > /dev/null 2>&1' EXIT
-run=(swift test --package-path "$root")
 if command -v kr > /dev/null; then
     run=(kr lock light --task "KrillSMB tests" -- "${run[@]}")
 fi
