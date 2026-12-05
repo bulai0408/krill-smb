@@ -3,7 +3,7 @@ import Foundation
 
 /// One libsmb2 context: one TCP connection, one login, one share. Calls block.
 /// Not safe to share between threads; `SMBSession` and `SMBFile` hold a lock around every call.
-/// The exception is `wake`, which any thread may call while a call is running.
+/// The exception is `wake`, which any thread may call while a call is running, connecting included.
 final class Connection {
     typealias Handle = OpaquePointer
 
@@ -16,15 +16,51 @@ final class Connection {
     /// when the connection fails, and the number can then belong to someone else's file; this one stays ours
     /// until `close`, so shutting it down only ever reaches this connection.
     private var socket: Int32 = -1
+    /// A pipe `wake` writes to and the connect loop polls beside libsmb2's socket. Never drained: once
+    /// woken, every later poll sees it at once.
+    private var bell: (read: Int32, write: Int32) = (-1, -1)
     private var woken = false
     /// The most one read request asks for. Servers allow more; smaller requests keep a stalled link noticeable.
     private static let largestRead = 1024 * 1024
 
-    init(server: SMBServer, credentials: SMBCredentials, timeout: Duration) throws(SMBError) {
+    /// Not connected yet: `connect` does that, and `wake` can already end it.
+    init() throws(SMBError) {
+        var ends: [Int32] = [-1, -1]
+        guard pipe(&ends) == 0 else { throw .failed(status: 0, code: errno) }
+        for end in ends { _ = fcntl(end, F_SETFD, FD_CLOEXEC) }
+        _ = fcntl(ends[1], F_SETFL, O_NONBLOCK)
+        bell = (ends[0], ends[1])
+    }
+
+    convenience init(server: SMBServer, credentials: SMBCredentials, timeout: Duration) throws(SMBError) {
+        try self.init()
+        try connect(to: server, as: credentials, timeout: timeout)
+    }
+
+    /// Connects, logs in and mounts the share, within `timeout` in all. Throws `cancelled` when `wake` ends it.
+    func connect(to server: SMBServer, as credentials: SMBCredentials, timeout: Duration) throws(SMBError) {
         var refusal = SMBError.accessDenied
         for login in Self.logins(for: credentials) {
             do throws(SMBError) {
-                (context, socket) = try Self.connect(to: server, as: login, timeout: timeout)
+                let context = try connect(to: server, as: login, timeout: timeout)
+                let socket = dup(smb2_get_fd(context))
+                if socket < 0 {
+                    let code = errno
+                    smb2_destroy_context(context)
+                    throw .failed(status: 0, code: code)
+                }
+                // A wake from now on shuts the socket down; one that came before ends the connection here.
+                let kept = wakeLock.withLock {
+                    guard !woken else { return false }
+                    self.socket = socket
+                    return true
+                }
+                guard kept else {
+                    Darwin.close(socket)
+                    smb2_destroy_context(context)
+                    throw .cancelled
+                }
+                self.context = context
                 return
             } catch .accessDenied {
                 refusal = .accessDenied
@@ -51,7 +87,18 @@ final class Connection {
         }
     }
 
-    private static func connect(to server: SMBServer, as login: Login, timeout: Duration) throws(SMBError) -> (OpaquePointer, Int32) {
+    /// Where libsmb2's connect callback leaves its result. Outlives the context, which may still call back
+    /// while it is destroyed.
+    private final class Outcome {
+        var finished = false
+        var status: Int32 = 0
+    }
+
+    /// libsmb2's async connect, driven by a poll loop of our own that also watches the bell. Its sync
+    /// `smb2_connect_share` polls only the socket, which does not exist yet while connecting, so nothing
+    /// could interrupt it. The connect hands libsmb2 no buffer of ours, so giving up early is just
+    /// destroying the context.
+    private func connect(to server: SMBServer, as login: Login, timeout: Duration) throws(SMBError) -> OpaquePointer {
         guard let context = smb2_init_context() else { throw .failed(status: 0, code: ENOMEM) }
         let whole = timeout.components.seconds + (timeout.components.attoseconds > 0 ? 1 : 0)
         smb2_set_timeout(context, Int32(clamping: max(1, whole)))
@@ -60,22 +107,56 @@ final class Connection {
         smb2_set_user(context, login.user)
         if let password = login.password { smb2_set_password(context, password) }
         if let domain = login.domain { smb2_set_domain(context, domain) }
-        let result = smb2_connect_share(context, address(of: server), server.share, login.user)
-        if result < 0 {
-            let status = UInt32(bitPattern: smb2_get_nterror(context))
-            smb2_destroy_context(context)
-            throw SMBFailure.error(code: -result, status: status)
+        let outcome = Outcome()
+        do throws(SMBError) {
+            try withExtendedLifetime(outcome) { () throws(SMBError) in
+                try drive(context, server: server, share: server.share, user: login.user, outcome: outcome, timeout: timeout)
+            }
+        } catch {
+            withExtendedLifetime(outcome) { smb2_destroy_context(context) }
+            throw error
         }
         // A write to a connection the server dropped must fail, not kill the process.
         var on: Int32 = 1
         setsockopt(smb2_get_fd(context), SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-        let socket = dup(smb2_get_fd(context))
-        if socket < 0 {
-            let code = errno
-            smb2_destroy_context(context)
-            throw .failed(status: 0, code: code)
+        return context
+    }
+
+    private func drive(
+        _ context: OpaquePointer, server: SMBServer, share: String, user: String, outcome: Outcome, timeout: Duration,
+    ) throws(SMBError) {
+        if isWoken { throw .cancelled }
+        let started = smb2_connect_share_async(context, Self.address(of: server), share, user, { _, status, _, data in
+            guard let data else { return }
+            let outcome = Unmanaged<Outcome>.fromOpaque(data).takeUnretainedValue()
+            outcome.finished = true
+            outcome.status = status
+        }, Unmanaged.passUnretained(outcome).toOpaque())
+        if started < 0 { throw failure(of: context, code: -started) }
+        let clock = ContinuousClock()
+        let deadline = clock.now + timeout
+        while !outcome.finished {
+            let left = clock.now.duration(to: deadline)
+            guard left > .zero else { throw failure(of: context, code: ETIMEDOUT) }
+            let milliseconds = left.components.seconds * 1000 + left.components.attoseconds / 1_000_000_000_000_000 + 1
+            var fds = [
+                pollfd(fd: smb2_get_fd(context), events: Int16(smb2_which_events(context)), revents: 0),
+                pollfd(fd: bell.read, events: Int16(POLLIN), revents: 0),
+            ]
+            if poll(&fds, 2, Int32(clamping: milliseconds)) < 0 {
+                guard errno == EINTR else { throw failure(of: context, code: errno) }
+                continue
+            }
+            if fds[1].revents != 0 { throw .cancelled }
+            if fds[0].revents != 0, smb2_service(context, Int32(fds[0].revents)) < 0, !outcome.finished {
+                throw failure(of: context, code: ECONNRESET)
+            }
         }
-        return (context, socket)
+        if outcome.status < 0 { throw failure(of: context, code: -outcome.status) }
+    }
+
+    private func failure(of context: OpaquePointer, code: Int32) -> SMBError {
+        SMBFailure.error(code: code, status: UInt32(bitPattern: smb2_get_nterror(context)))
     }
 
     deinit { close() }
@@ -87,19 +168,25 @@ final class Connection {
             smb2_destroy_context(context)
         }
         wakeLock.withLock {
-            if socket >= 0 { Darwin.close(socket) }
+            for descriptor in [socket, bell.read, bell.write] where descriptor >= 0 { Darwin.close(descriptor) }
             socket = -1
+            bell = (-1, -1)
         }
     }
 
-    /// Makes the call that is waiting on the server, if any, fail now instead of at the timeout:
-    /// shuts the socket down, which libsmb2's poll sees as the server hanging up. The connection is
-    /// finished after this; the call that was running, and any later one, fails. Any thread.
+    /// Makes the call that is waiting on the server, if any, fail now instead of at the timeout. While
+    /// connecting it rings the bell the connect loop polls; once connected it shuts the socket down, which
+    /// libsmb2's poll sees as the server hanging up. The connection is finished after this; the call that
+    /// was running, and any later one, fails. Any thread.
     func wake() {
         wakeLock.withLock {
-            guard socket >= 0, !woken else { return }
+            guard !woken else { return }
             woken = true
-            shutdown(socket, SHUT_RDWR)
+            if bell.write >= 0 {
+                var byte: UInt8 = 1
+                _ = Darwin.write(bell.write, &byte, 1)
+            }
+            if socket >= 0 { shutdown(socket, SHUT_RDWR) }
         }
     }
 
