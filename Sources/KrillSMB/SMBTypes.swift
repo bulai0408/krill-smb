@@ -46,6 +46,8 @@ public enum SMBError: Error, Hashable, Sendable {
     case invalidPath
     /// The session or file was closed.
     case closed
+    /// `SMBFile.cancel()` stopped the read. The file stays usable.
+    case cancelled
     /// Anything else: the NT status the server sent (0 when none) and the errno libsmb2 chose.
     case failed(status: UInt32, code: Int32)
 }
