@@ -62,6 +62,56 @@ import Testing
         #expect(throws: SMBError.closed) { try file.read(offset: 0, length: 1) }
     }
 
+    /// A file whose connection a cancel woke while the server was stalled: its next read has to connect again.
+    private func needingAReconnect(through relay: Relay) async throws -> SMBFile {
+        let file = try open(through: relay)
+        #expect(try file.read(offset: 0, length: 1000) == Fixture.pattern(0..<1000))
+        relay.stall()
+        let stalled = reading(file, offset: 4096, length: 4096)
+        try await Task.sleep(for: .milliseconds(200))
+        file.cancel()
+        let result = await stalled.value
+        #expect(throws: SMBError.cancelled) { try result.get() }
+        return file
+    }
+
+    @Test func cancelEndsAReconnectTheServerDoesNotAnswer() async throws {
+        let relay = try Relay()
+        defer { relay.stop() }
+        let file = try await needingAReconnect(through: relay)
+
+        let reconnecting = reading(file, offset: 2_000_000, length: 100_000)
+        try await Task.sleep(for: .milliseconds(500))
+        let cancelled = clock.now
+        file.cancel()
+        let result = await reconnecting.value
+        #expect(clock.now - cancelled < .seconds(1))
+        #expect(throws: SMBError.cancelled) { try result.get() }
+
+        relay.resume()
+        #expect(try file.read(offset: 2_000_000, length: 100_000) == Fixture.pattern(2_000_000..<2_100_000))
+    }
+
+    @Test func closeEndsAReconnectTheServerDoesNotAnswer() async throws {
+        let relay = try Relay()
+        defer { relay.stop() }
+        let file = try await needingAReconnect(through: relay)
+
+        let reconnecting = reading(file, offset: 0, length: 4096)
+        try await Task.sleep(for: .milliseconds(500))
+        let closing = clock.now
+        file.close()
+        #expect(clock.now - closing < .seconds(1))
+        let result = await reconnecting.value
+        #expect(clock.now - closing < .seconds(1))
+        #expect(throws: SMBError.closed) { try result.get() }
+        #expect(throws: SMBError.closed) { try file.read(offset: 0, length: 1) }
+
+        relay.resume()
+        let again = try open(through: relay)
+        #expect(try again.read(offset: 4096, length: 100) == Fixture.pattern(4096..<4196))
+    }
+
     @Test func cancelWithNoReadRunningLeavesTheConnectionAlone() throws {
         let relay = try Relay()
         defer { relay.stop() }
