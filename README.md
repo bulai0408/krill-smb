@@ -35,6 +35,10 @@ let tail = try file.read(offset: file.size - 65536, length: 65536)
   was refused, or the account may not open this), `unreachable` (no answer, refused, or the
   connection broke), and `failed(status:code:)` for the rest.
 - After `unreachable` the object stays failed. Make a new one to try again.
+- `SMBFile.cancel()`, from any thread, makes the read that is waiting on the server throw `cancelled`
+  at once instead of at the timeout. It shuts that connection's socket down; the file stays usable and
+  the next read connects and opens it again. `close()` wakes a waiting read the same way, which then
+  throws `closed`, so closing never waits on a server that stopped answering.
 
 ## Pin it
 
@@ -66,7 +70,8 @@ The tests need Docker and Xcode. They talk to a Samba server on `127.0.0.1:14451
 (`KRILL_SMB_PORT` changes the port) with one share that needs a login and one for guests; the
 account exists only in that container. They cover listing, stat, range reads in any order, reads
 past the end, guest and account login, a wrong password, a missing share, a closed port, a server
-that never answers and a host name that does not resolve.
+that never answers, a host name that does not resolve, and cancelling or closing a read that a server
+stopped answering in the middle of (through a relay in the tests that drops the bytes).
 
 ## libsmb2
 
