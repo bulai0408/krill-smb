@@ -12,8 +12,8 @@
 set -euo pipefail
 version="${1:?usage: $0 <version>}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
-work="/private/tmp/krillplayer-smb-build"
-source="$work/krillplayer-smb"
+work="/private/tmp/krill-smb-build"
+source="$work/krill-smb"
 derived="$work/derived"
 stage="$work/stage"
 output="$work/KrillSMB.xcframework"
@@ -77,7 +77,7 @@ for slice in "${slices[@]}"; do
         cp "$interface" "$base.swiftdoc" "$base.abi.json" "$modules/"
     done
     printf 'framework module KrillSMB {\n}\n' > "$contents/Modules/module.modulemap"
-    plutil -replace CFBundleIdentifier -string "krillplayer.KrillSMB" "$plist"
+    plutil -replace CFBundleIdentifier -string "krill.KrillSMB" "$plist"
     plutil -replace CFBundleShortVersionString -string "$version" "$plist"
     plutil -replace CFBundleVersion -string "$version" "$plist"
     arguments+=(-framework "$framework" -debug-symbols "$products/KrillSMB.framework.dSYM")

@@ -50,7 +50,7 @@ Releases carry `KrillSMB-<version>.xcframework.zip` and its SHA-256. In a Swift 
 ```swift
 .binaryTarget(
     name: "KrillSMB",
-    url: "https://github.com/<owner>/krillplayer-smb/releases/download/<version>/KrillSMB-<version>.xcframework.zip",
+    url: "https://github.com/<owner>/krill-smb/releases/download/<version>/KrillSMB-<version>.xcframework.zip",
     checksum: "<sha256 from the release notes>"
 )
 ```
@@ -62,12 +62,13 @@ Minimum systems: iOS 18, tvOS 18, macOS 15.
 
 | Command | What it does |
 |---|---|
-| `Scripts/test.sh` | Checks the vendored tree, starts Samba in a container, runs the tests against it, stops it |
+| `Scripts/test.sh` | Checks that the old product name is gone and the vendored tree, starts Samba in a container, runs the tests against it, stops it |
 | `Scripts/build-xcframework.sh <version>` | Builds the five slices from HEAD at a fixed path outside any home directory, with code coverage off; checks and zips the XCFramework; prints its SHA-256 |
 | `Scripts/test.sh --artifact` | Runs the same tests linked against `build/KrillSMB.xcframework` |
 | `Scripts/check-artifact.py <xcframework>` | Fails if a slice is missing, carries coverage instrumentation, or contains a home directory path |
 | `Scripts/vendor-libsmb2.sh` | Copies libsmb2 at the commit in `libsmb2.lock` into `Sources/CLibSMB2/libsmb2` |
 | `Scripts/check-vendor.py` | Compares that tree with the digest in `libsmb2.lock` |
+| `Scripts/check-old-name.py` | Fails if the product's name from before it became Krill is in any path, file, zip member or base64 run in the repository; `--canaries` checks it blocks and passes what it should |
 
 The tests need Docker and Xcode. They talk to a Samba server on `127.0.0.1:14451`
 (`KRILL_SMB_PORT` changes the port) with one share that needs a login and one for guests; the
