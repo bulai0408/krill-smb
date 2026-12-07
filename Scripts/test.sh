@@ -1,11 +1,13 @@
 #!/bin/bash
-# Check the vendored tree, start Samba, run the tests against it, stop it.
+# Check that the old product name is gone (with its canaries) and the vendored tree, start Samba, run the tests against it, stop it.
 #   Scripts/test.sh              tests the sources
 #   Scripts/test.sh --artifact   tests build/KrillSMB.xcframework, what Scripts/build-xcframework.sh made:
 #                                the same tests, linked against the built framework instead of the sources
 # With kr installed the tests queue through it (`kr lock light`); without it they run directly.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
+python3 -I "$root/Scripts/check-old-name.py" --canaries
+python3 -I "$root/Scripts/check-old-name.py" "$root"
 python3 "$root/Scripts/check-vendor.py"
 run=(swift test --package-path "$root")
 case "${1:-}" in

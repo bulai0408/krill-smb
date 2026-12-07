@@ -9,7 +9,7 @@ KrillSMB.framework contains:
 - A Swift wrapper around it, under the same licence.
 
 The complete source of the framework, with the scripts that build it, is at
-<https://github.com/bulai0408/krillplayer-smb>, tagged with the version in the framework's
+<https://github.com/bulai0408/krill-smb>, tagged with the version in the framework's
 `Info.plist`. The framework is built from that source alone. To build it with a modified libsmb2,
 change the sources and run `Scripts/build-xcframework.sh <version>`.
 
