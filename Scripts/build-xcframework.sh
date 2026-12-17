@@ -7,7 +7,7 @@
 # so nothing it embeds (debug info, .abi.json, the package name) depends on where the checkout is or
 # who built it. Code coverage is off: the scheme Xcode makes for a package turns it on for `build`,
 # and an instrumented library writes default.profraw from every process that loads it.
-# Scripts/check-artifact.py refuses the result if either slipped through.
+# Scripts/check-artifact.py refuses the zip if either slipped through, or if it carries macOS metadata files.
 # With kr installed every xcodebuild call queues through it (`kr lock build`). One build at a time per machine.
 set -euo pipefail
 version="${1:?usage: $0 <version>}"
@@ -87,11 +87,13 @@ xcb -create-xcframework "${arguments[@]}" -output "$output"
 # The licence and the notice travel with the binary. They sit at the XCFramework's root, which is not
 # copied into an application: the application shows them itself.
 cp "$source/Sources/CLibSMB2/libsmb2/LICENCE-LGPL-2.1.txt" "$source/NOTICE.md" "$output/"
-python3 "$source/Scripts/check-artifact.py" "$output"
-(cd "$work" && ditto -c -k --keepParent KrillSMB.xcframework "$archive")
+# No resource forks or extended attributes: without these two flags the zip carries a `._*` AppleDouble
+# file beside every file. The check reads the zip itself, which is what gets published.
+(cd "$work" && ditto -c -k --norsrc --noextattr --keepParent KrillSMB.xcframework "$archive")
+python3 "$source/Scripts/check-artifact.py" "$archive"
 
 mkdir -p "$root/build"
-rm -rf "$root/build/KrillSMB.xcframework" "$root/build/$(basename "$archive")"
+rm -rf "$root/build/KrillSMB.xcframework" "$root"/build/KrillSMB-*.xcframework.zip
 cp -R "$output" "$root/build/"
 cp "$archive" "$root/build/"
 echo "$root/build/$(basename "$archive")"
