@@ -62,10 +62,10 @@ Minimum systems: iOS 18, tvOS 18, macOS 15.
 
 | Command | What it does |
 |---|---|
-| `Scripts/test.sh` | Checks that the old product name is gone and the vendored tree, starts Samba in a container, runs the tests against it, stops it |
-| `Scripts/build-xcframework.sh <version>` | Builds the five slices from HEAD at a fixed path outside any home directory, with code coverage off; checks and zips the XCFramework; prints its SHA-256 |
-| `Scripts/test.sh --artifact` | Runs the same tests linked against `build/KrillSMB.xcframework` |
-| `Scripts/check-artifact.py <xcframework>` | Fails if a slice is missing, carries coverage instrumentation, or contains a home directory path |
+| `Scripts/test.sh` | Checks that the old product name is gone, runs the artifact check's canaries, checks the vendored tree, starts Samba in a container, runs the tests against it, stops it |
+| `Scripts/build-xcframework.sh <version>` | Builds the five slices from HEAD at a fixed path outside any home directory, with code coverage off; zips the XCFramework without macOS metadata files and checks the zip; prints its SHA-256 |
+| `Scripts/test.sh --artifact` | Checks `build/KrillSMB-<version>.xcframework.zip`, then runs the same tests linked against `build/KrillSMB.xcframework` |
+| `Scripts/check-artifact.py <zip>` | Fails if the published zip lacks a slice or a slice's binary, carries coverage instrumentation, a path on the builder's machine (home, temporary or volume directory, in UTF-8, JSON or UTF-16) or the builder's account name, or macOS metadata files; `--canaries` checks it blocks and passes what it should |
 | `Scripts/vendor-libsmb2.sh` | Copies libsmb2 at the commit in `libsmb2.lock` into `Sources/CLibSMB2/libsmb2` |
 | `Scripts/check-vendor.py` | Compares that tree with the digest in `libsmb2.lock` |
 | `Scripts/check-old-name.py` | Fails if the product's name from before it became Krill is in any path, file, zip member or base64 run in the repository; `--canaries` checks it blocks and passes what it should |
