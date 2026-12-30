@@ -8,6 +8,7 @@
 
 #include <smb2/smb2.h>
 #include <smb2/libsmb2.h>
+#include <smb2/libsmb2-raw.h>
 
 // libsmb2 keeps the last NT status until the next error. Clearing it before a call makes the
 // status read after that call belong to it. (smb2_set_error is variadic, so Swift cannot call it.)
