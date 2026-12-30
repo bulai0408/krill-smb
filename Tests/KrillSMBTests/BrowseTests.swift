@@ -3,6 +3,18 @@ import KrillSMB
 import Testing
 
 @Suite struct BrowseTests {
+    @Test func listsDiskSharesWithoutOpeningOne() throws {
+        let shares = try SMBSession.shares(host: Fixture.host, port: Fixture.port, credentials: Fixture.account)
+        #expect(Set(shares) == ["media", "public"])
+        #expect(try SMBSession.shares(host: Fixture.host, port: Fixture.port, credentials: .guest).contains("public"))
+    }
+
+    @Test func refusesAWrongPasswordWhenListingShares() {
+        #expect(throws: SMBError.accessDenied) {
+            try SMBSession.shares(host: Fixture.host, port: Fixture.port, credentials: .account(user: "krill", password: "wrong"))
+        }
+    }
+
     @Test func listsTheShareRootWithAnAccount() throws {
         let session = try SMBSession(server: Fixture.server("media"), credentials: Fixture.account)
         let entries = try session.list("")
