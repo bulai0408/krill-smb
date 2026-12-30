@@ -3,7 +3,7 @@
 An SMB2/3 client for Apple platforms: [libsmb2](https://github.com/sahlberg/libsmb2) and a thin Swift
 wrapper, built as one dynamic framework (`KrillSMB.xcframework`) for iOS, tvOS and macOS.
 
-It does what a media player needs from a file server and nothing else: browse a share, and read a
+It does what a media player needs from a file server and nothing else: list shares, browse a share, and read a
 file by range over a connection that stays open.
 
 ## Use
@@ -13,6 +13,9 @@ import KrillSMB
 
 let server = SMBServer(host: "nas.local", share: "media")
 let login = SMBCredentials.account(user: "me", password: "…")   // or .guest
+
+// List visible disk shares before choosing one.
+let shares = try SMBSession.shares(host: server.host, credentials: login)
 
 // Browsing: one connection for listing, stat and small reads.
 let session = try SMBSession(server: server, credentials: login)

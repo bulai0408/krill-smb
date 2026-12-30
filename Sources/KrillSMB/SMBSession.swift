@@ -17,6 +17,15 @@ public final class SMBSession: @unchecked Sendable {
         connection = try Connection(server: server, credentials: credentials, timeout: timeout)
     }
 
+    /// The server's visible disk shares, in server order. Opening a share may require additional permissions.
+    public static func shares(
+        host: String, port: Int? = nil, credentials: SMBCredentials, timeout: Duration = .seconds(15)
+    ) throws(SMBError) -> [String] {
+        let server = SMBServer(host: host, port: port, share: "IPC$")
+        let connection = try Connection(server: server, credentials: credentials, timeout: timeout)
+        return try connection.shares()
+    }
+
     /// The names in a directory, without `.` and `..`, in the server's order.
     public func list(_ path: String) throws(SMBError) -> [SMBEntry] {
         guard SMBPath.isValid(path, allowingRoot: true) else { throw .invalidPath }

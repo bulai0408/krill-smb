@@ -193,6 +193,18 @@ final class Connection {
     /// Whether `wake` shut this connection down.
     var isWoken: Bool { wakeLock.withLock { woken } }
 
+    func shares() throws(SMBError) -> [String] {
+        let context = try ready()
+        guard let reply = smb2_share_enum_sync(context, SMB2_SHARE_INFO_1) else { throw failure(nil) }
+        defer { smb2_free_data(context, reply) }
+        let entries = UnsafeBufferPointer(start: reply.pointee.share_info.info_1, count: Int(reply.pointee.entries_read))
+        return entries.compactMap { entry in
+            guard entry.type & 3 == SMB2_SHARE_TYPE_DISKTREE, entry.type & SMB2_SHARE_TYPE_HIDDEN == 0,
+                  let name = entry.netname else { return nil }
+            return String(validatingCString: name)
+        }
+    }
+
     func list(_ path: String) throws(SMBError) -> [SMBEntry] {
         let context = try ready()
         guard let directory = smb2_opendir(context, path) else { throw failure(nil) }
